@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Restaurant architecture
+- Keep cart state in a root React provider, not durable order storage; this preserves items through customer navigation without inventing saved orders.
+- Keep the dish catalogue and price calculations in browser-safe shared modules; the server must recalculate totals from item IDs, never trust submitted prices.
+- Use server functions with encrypted HttpOnly admin sessions and server-only secrets; every privileged function verifies the session independently of page guards.
+- Route all real order operations through authenticated n8n webhooks to Google Sheets; unavailable integrations must return explicit errors, never fabricated records or confirmations.
+- Read admin records through a shared TanStack Query cache with on-demand refresh; avoid polling the quota-limited spreadsheet connection.
