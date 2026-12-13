@@ -1,6 +1,5 @@
 import { useSession, getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { statuses, type Order } from "./menu";
 function sessionConfig() {
   const password = process.env["AL_HUBZ_SESSION_SECRET"];
   if (!password || password.length < 32) throw new Error("Secure admin access is not configured.");
@@ -39,73 +38,88 @@ export async function verifyPassword(password: string) {
   for (let i = 0; i < aa.length; i++) difference |= (aa[i] ?? 0) ^ (bb[i] ?? 0);
   return difference === 0;
 }
-export async function webhook(path: string, method: "GET" | "POST", body?: unknown) {
-  const base = process.env["AL_HUBZ_N8N_WEBHOOK_BASE_URL"];
-  const shared = process.env["AL_HUBZ_WEBHOOK_SECRET"];
-  const gatewayKey = process.env["N8N_API_KEY"];
-  const lovable = process.env["LOVABLE_API_KEY"];
-  let url: string;
-  let headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (gatewayKey && lovable) {
-    url = `https://connector-gateway.lovable.dev/n8n/webhook/${path}`;
-    headers = {
-      ...headers,
-      Authorization: `Bearer ${lovable}`,
-      "X-Connection-Api-Key": gatewayKey,
-    };
-  } else {
-    if (!base || !shared)
-      throw new Error(
-        path === "al-hubz-create-order"
-          ? "Online ordering is not connected yet. Please ask the restaurant team to take your order. Your cart has been kept."
-          : "The restaurant order service is not connected yet. Please contact the restaurant team for assistance.",
-      );
-    const parsed = new URL(base);
-    if (parsed.protocol !== "https:") throw new Error("Restaurant connection must use HTTPS.");
-    url = `${base.replace(/\/$/, "")}/${path}`;
+type Api = "customer" | "admin";
+const unavailable = (api: Api) =>
+  api === "customer"
+    ? "Online ordering is not connected yet. Please ask the restaurant team for help. Your cart has been kept."
+    : "The restaurant order service is not connected yet.";
+/**
+ * Single entry point for both n8n workflows. The admin key is attached here, server-side only,
+ * and only for the Admin API, so customer actions can never carry privileged credentials.
+ */
+async function callN8n(api: Api, action: string, payload: Record<string, unknown> = {}) {
+  const target =
+    api === "customer" ? process.env["N8N_ORDER_WEBHOOK_URL"] : process.env["N8N_ADMIN_API_URL"];
+  const adminKey = process.env["N8N_ADMIN_API_KEY"];
+  if (!target || (api === "admin" && !adminKey)) throw new Error(unavailable(api));
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    throw new Error(unavailable(api));
   }
-  if (shared) headers["X-Al-Hubz-Secret"] = shared;
-  const response = await fetch(url, {
-    method,
-    headers,
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    console.error(`n8n [${response.status}]: ${text}`);
+  if (url.protocol !== "https:") throw new Error("Restaurant connection must use HTTPS.");
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (api === "admin" && adminKey) headers["x-alhubz-admin-key"] = adminKey;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action, ...payload }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (error) {
+    console.error(`n8n ${api}/${action} network error`, error);
     throw new Error(
-      `The restaurant service is unavailable (${response.status}). Please try again. Your cart has been kept.`,
+      error instanceof Error && error.name === "TimeoutError"
+        ? "The restaurant service took too long to respond. Please try again."
+        : "The restaurant service could not be reached. Please try again.",
     );
   }
-  const json = z.record(z.string(), z.unknown()).parse(await response.json());
-  if (json["success"] !== true)
+  const body = await response.text();
+  if (!response.ok) {
+    console.error(`n8n ${api}/${action} [${response.status}]: ${body.slice(0, 500)}`);
     throw new Error(
-      typeof json["message"] === "string"
-        ? json["message"]
+      response.status === 401 || response.status === 403
+        ? "The restaurant service rejected this request. Please ask the team to check the connection."
+        : `The restaurant service is unavailable (${response.status}). Please try again.`,
+    );
+  }
+  if (body.trim() === "") {
+    console.error(`n8n ${api}/${action} returned an empty body`);
+    throw new Error("The restaurant service returned no answer. Please try again.");
+  }
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    console.error(`n8n ${api}/${action} returned malformed JSON: ${body.slice(0, 200)}`);
+    throw new Error("The restaurant service returned an unreadable answer. Please try again.");
+  }
+}
+const record = z.record(z.string(), z.unknown());
+/** For actions that answer `{ success, message, ... }`; anything but success:true is a failure. */
+export async function n8nAction(api: Api, action: string, payload: Record<string, unknown>) {
+  const parsed = record.safeParse(await callN8n(api, action, payload));
+  if (!parsed.success)
+    throw new Error("The restaurant service returned an unexpected answer. Please try again.");
+  if (parsed.data["success"] !== true)
+    throw new Error(
+      typeof parsed.data["message"] === "string" && parsed.data["message"]
+        ? parsed.data["message"]
         : "The restaurant could not complete this request. Please try again.",
     );
-  return json;
+  return parsed.data;
 }
-const orderSchema = z.object({
-  order_id: z.string(),
-  created_at: z.string(),
-  customer_name: z.string(),
-  phone_number: z.string(),
-  items: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      unit_price: z.number().nonnegative(),
-      quantity: z.number().int().positive(),
-    }),
-  ),
-  subtotal: z.number().nonnegative(),
-  total_amount: z.number().nonnegative(),
-  status: z.enum(statuses),
-  special_instructions: z.string().default(""),
-  last_updated: z.string(),
-});
-export function parseOrder(data: unknown): Order {
-  return orderSchema.parse(data);
+/** For admin reads, whose answers are raw data (a row array or a summary object). */
+export async function n8nAdminRead(action: "get_orders" | "get_analytics") {
+  const data = await callN8n("admin", action);
+  const failure = record.safeParse(data);
+  if (failure.success && failure.data["success"] === false)
+    throw new Error(
+      typeof failure.data["message"] === "string"
+        ? failure.data["message"]
+        : "The restaurant could not complete this request.",
+    );
+  return data;
 }

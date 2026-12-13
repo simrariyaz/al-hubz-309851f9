@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, RefreshCw, Check, LoaderCircle } from "lucide-react";
 import { SiteShell } from "@/components/restaurant/site-shell";
 import { Button } from "@/components/ui/button";
 import { trackOrder } from "@/lib/restaurant.functions";
-import { statuses, money, type Order } from "@/lib/menu";
+import { statuses, money, type TrackedOrder } from "@/lib/menu";
 export const Route = createFileRoute("/track")({
   validateSearch: (search: Record<string, unknown>) => ({
     order: typeof search["order"] === "string" ? search["order"] : "",
@@ -25,32 +25,60 @@ export const Route = createFileRoute("/track")({
   }),
   component: Tracking,
 });
+const steps = statuses.filter((s) => s !== "Cancelled");
+const REFRESH_MS = 30_000;
 function Tracking() {
   const search = Route.useSearch();
   const [id, setId] = useState(search.order);
   const [phone, setPhone] = useState("");
-  const [order, setOrder] = useState<Order | null>(null);
+  const [order, setOrder] = useState<TrackedOrder | null>(null);
+  const [checkedAt, setCheckedAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const call = useServerFn(trackOrder);
-  async function retrieve(e?: React.FormEvent) {
-    e?.preventDefault();
+  // The details that found the order, kept in memory only so it can be refreshed without retyping.
+  const lookup = useRef<{ order_id: string; phone_number: string } | null>(null);
+  const running = useRef(false);
+  const refresh = useCallback(
+    async (silent: boolean) => {
+      if (!lookup.current || running.current) return;
+      running.current = true;
+      if (!silent) setBusy(true);
+      try {
+        const result = await call({ data: lookup.current });
+        if (result.success) {
+          setOrder(result.order);
+          setCheckedAt(new Date().toLocaleTimeString("en-IN", { timeStyle: "short" }));
+          setError("");
+        } else if (!silent) {
+          setError(result.error);
+        }
+      } catch {
+        if (!silent) setError("Unable to retrieve your order. Please check your connection.");
+      } finally {
+        running.current = false;
+        if (!silent) setBusy(false);
+      }
+    },
+    [call],
+  );
+  async function retrieve(e: React.FormEvent) {
+    e.preventDefault();
     if (busy) return;
-    setBusy(true);
-    setError("");
+    lookup.current = { order_id: id.trim().toUpperCase(), phone_number: phone.trim() };
     setOrder(null);
-    try {
-      const result = await call({
-        data: { order_id: id.trim().toUpperCase(), phone_number: phone },
-      });
-      if (result.success) setOrder(result.order);
-      else setError(result.error);
-    } catch {
-      setError("Unable to retrieve your order. Please try again.");
-    } finally {
-      setBusy(false);
-    }
+    setError("");
+    await refresh(false);
   }
+  const finished = order ? order.status === "Completed" || order.status === "Cancelled" : true;
+  useEffect(() => {
+    if (finished) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh(true);
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [finished, refresh]);
+  const position = order ? (steps as readonly string[]).indexOf(order.status) : -1;
   return (
     <SiteShell>
       <main className="container-page content-page">
@@ -96,52 +124,56 @@ function Tracking() {
           )}
         </form>
         {order && (
-          <section className="tracking-result">
+          <section className="tracking-result" aria-live="polite">
             <div className="flex justify-between gap-4 items-center">
               <div>
-                <h2 className="font-display text-3xl">Hello, {order.customer_name}.</h2>
+                <h2 className="font-display text-3xl">
+                  {order.customer_name ? `Hello, ${order.customer_name}.` : "Your order"}
+                </h2>
                 <p className="text-xs text-muted-foreground mt-2">{order.order_id}</p>
               </div>
-              <Button variant="outline" disabled={busy} onClick={() => retrieve()}>
-                <RefreshCw /> Refresh
+              <Button variant="outline" disabled={busy} onClick={() => refresh(false)}>
+                <RefreshCw className={busy ? "animate-spin" : ""} /> Refresh
               </Button>
             </div>
+            <p className="my-5">
+              <span className="text-xs text-muted-foreground">Current status</span>
+              <br />
+              <strong className="font-display text-3xl">{order.status}</strong>
+            </p>
             {order.status === "Cancelled" ? (
               <div className="error-notice">
                 This order has been cancelled. Please speak with the restaurant team.
               </div>
+            ) : position < 0 ? (
+              <div className="info-notice">
+                The restaurant has set a status we don’t show a timeline for. Please ask the team if
+                you need more detail.
+              </div>
             ) : (
-              <div className="progress-list">
-                {statuses
-                  .filter((s) => s !== "Cancelled")
-                  .map((status, i) => (
-                    <div
-                      key={status}
-                      className={`progress-step ${i <= statuses.indexOf(order.status) ? "done" : ""}`}
-                    >
-                      <i>{i <= statuses.indexOf(order.status) ? <Check size={14} /> : i + 1}</i>
-                      {status}
-                    </div>
-                  ))}
-              </div>
+              <ol className="progress-list">
+                {steps.map((status, i) => (
+                  <li
+                    key={status}
+                    aria-current={i === position ? "step" : undefined}
+                    className={`progress-step ${i < position || order.status === "Completed" ? "done" : i === position ? "current" : ""}`}
+                  >
+                    <i>
+                      {i < position || order.status === "Completed" ? <Check size={14} /> : i + 1}
+                    </i>
+                    {status}
+                  </li>
+                ))}
+              </ol>
             )}
-            {order.items.map((item) => (
-              <div className="summary-row" key={item.id}>
-                <span>
-                  {item.quantity} × {item.name}
-                </span>
-                <span>{money(item.quantity * item.unit_price)}</span>
-              </div>
-            ))}
             <div className="summary-row">
-              <strong>Total</strong>
-              <strong>{money(order.total_amount)}</strong>
+              <strong>Order total</strong>
+              <strong>{order.total_amount === null ? "—" : money(order.total_amount)}</strong>
             </div>
-            {order.special_instructions && (
-              <p className="text-xs text-muted-foreground">
-                Instructions: {order.special_instructions}
-              </p>
-            )}
+            <p className="text-xs text-muted-foreground">
+              {checkedAt && `Last checked at ${checkedAt}. `}
+              {finished ? "" : "This page checks for updates every 30 seconds while it stays open."}
+            </p>
           </section>
         )}
       </main>

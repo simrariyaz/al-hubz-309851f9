@@ -128,15 +128,34 @@ export const statuses = [
   "Cancelled",
 ] as const;
 export type OrderStatus = (typeof statuses)[number];
+export type OrderItem = {
+  id: string;
+  name: string;
+  unit_price: number | null;
+  quantity: number | null;
+};
+/** One spreadsheet row, normalised. Blank sheet cells stay null/empty rather than being guessed. */
 export type Order = {
+  row: number;
   order_id: string;
   created_at: string;
   customer_name: string;
   phone_number: string;
-  items: { id: string; name: string; unit_price: number; quantity: number }[];
-  subtotal: number;
-  total_amount: number;
-  status: OrderStatus;
+  items: OrderItem[];
+  /** True only when the sheet held item-level quantities and prices. */
+  items_structured: boolean;
+  items_text: string;
+  subtotal: number | null;
+  total_amount: number | null;
+  status: string;
   special_instructions: string;
   last_updated: string;
 };
+export type TrackedOrder = {
+  order_id: string;
+  customer_name: string;
+  status: string;
+  total_amount: number | null;
+};
+export const isStatus = (value: string): value is OrderStatus =>
+  (statuses as readonly string[]).includes(value);

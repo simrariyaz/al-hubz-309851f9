@@ -33,5 +33,7 @@ use the editor.
 - Keep cart state in a root React provider, not durable order storage; this preserves items through customer navigation without inventing saved orders.
 - Keep the dish catalogue and price calculations in browser-safe shared modules; the server must recalculate totals from item IDs, never trust submitted prices.
 - Use server functions with encrypted HttpOnly admin sessions and server-only secrets; every privileged function verifies the session independently of page guards.
-- Route all real order operations through authenticated n8n webhooks to Google Sheets; unavailable integrations must return explicit errors, never fabricated records or confirmations.
-- Read admin records through a shared TanStack Query cache with on-demand refresh; avoid polling the quota-limited spreadsheet connection.
+- Route all real order operations through the two action-based n8n webhooks (customer and admin) to Google Sheets, via the single caller in `src/lib/restaurant.server.ts`; the admin key header is attached only there. Unavailable integrations must return explicit errors, never fabricated records or confirmations.
+- Normalise raw sheet rows only in `src/lib/sheet-rows.ts`; blank cells stay null and non-JSON item text is kept as names, never parsed or given invented quantities.
+- Read admin records through a shared TanStack Query cache; only the open orders dashboard polls (interval constant in `src/lib/orders-query.ts`, paused while the tab is hidden) because staff must see new orders without reloading.
+- Derive all admin figures in `src/lib/analytics.ts` from real rows; the n8n analytics summary is displayed as reported, separately, never merged into computed figures.

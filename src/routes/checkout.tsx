@@ -36,12 +36,15 @@ function Checkout() {
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{
     id: string;
+    name: string;
+    status: string;
     total: number;
-    items: { name: string; quantity: number }[];
+    items: { name: string; quantity: number; price: number }[];
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const lock = useRef(false);
   const orderId = useRef("");
+  const attempted = useRef(false);
   const call = useServerFn(submitOrder);
   async function place(e: React.FormEvent) {
     e.preventDefault();
@@ -54,6 +57,7 @@ function Checkout() {
       phone_number: phone,
       special_instructions: notes,
       items: cart.cart,
+      ...(attempted.current ? { retry: true } : {}),
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Please check your order details.");
@@ -62,6 +66,7 @@ function Checkout() {
     lock.current = true;
     setBusy(true);
     setError("");
+    attempted.current = true;
     try {
       const response = await call({ data: parsed.data });
       if (!response.success) {
@@ -70,16 +75,17 @@ function Checkout() {
       }
       setConfirmation({
         id: response.order_id,
+        name: parsed.data.customer_name,
+        status: response.status,
         total: response.total,
-        items: cart.cart.map((l) => ({
-          name: menu.find((d) => d.id === l.id)?.name ?? l.id,
-          quantity: l.quantity,
-        })),
+        items: response.items,
       });
+      orderId.current = "";
+      attempted.current = false;
       cart.clear();
     } catch {
       setError(
-        "The connection was interrupted. Your cart is safe; please retry with the same order ID.",
+        "The connection was interrupted. Your cart is safe — press Place order again and we will check whether your first attempt was received before sending it again.",
       );
     } finally {
       lock.current = false;
@@ -95,7 +101,7 @@ function Checkout() {
               <CheckCircle2 className="text-olive mx-auto mb-5" size={48} />
               <h1 className="page-title">Your order is placed!</h1>
               <p className="section-subtitle">
-                Thank you, {name}. Your order has been placed successfully!
+                Thank you, {confirmation.name}. The kitchen has received your order.
               </p>
               <div className="my-7 flex justify-center items-center gap-3">
                 <strong>{confirmation.id}</strong>
@@ -116,13 +122,14 @@ function Checkout() {
                 </Button>
               </div>
               {copied && <p className="text-xs text-olive">Order ID copied</p>}
-              <span className="status-badge">Order Placed</span>
+              <span className="status-badge">{confirmation.status}</span>
               <div className="my-6 text-left">
                 {confirmation.items.map((i, index) => (
                   <div className="summary-row" key={index}>
                     <span>
                       {i.quantity} × {i.name}
                     </span>
+                    <span>{money(i.quantity * i.price)}</span>
                   </div>
                 ))}
                 <div className="summary-row">
@@ -130,6 +137,10 @@ function Checkout() {
                   <strong>{money(confirmation.total)}</strong>
                 </div>
               </div>
+              <p className="info-notice text-left">
+                Keep your order ID. To follow your meal, open Track your order and enter this ID
+                with the mobile number you just used.
+              </p>
               <Button asChild className="w-full h-12">
                 <Link to="/track" search={{ order: confirmation.id }}>
                   Track your order <ArrowRight />

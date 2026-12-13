@@ -725,6 +725,7 @@
   overflow: auto;
 }
 .status-badge {
+  white-space: nowrap;
   display: inline-block;
   padding: 5px 9px;
   border-radius: 4px;
@@ -1000,5 +1001,89 @@
   }
   .hero-note svg {
     flex-shrink: 0;
+  }
+}
+.success-notice,
+.info-notice {
+  background: var(--secondary);
+  color: var(--olive);
+  padding: 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  border-radius: 6px;
+  margin: 15px 0;
+}
+.info-notice {
+  color: var(--muted-foreground);
+}
+.progress-step.current {
+  color: var(--primary);
+  font-weight: 600;
+}
+.progress-step.current i {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 0 0 5px var(--accent);
+}
+.metrics.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.filter-row input[type="date"] {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.filter-row label {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 36px;
+}
+.chart-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  min-width: 0;
+}
+.chart-card h3 {
+  font-family: var(--font-display);
+  font-size: 24px;
+}
+.chart-card > p {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-bottom: 14px;
+}
+.chart-area {
+  height: 240px;
+  font-size: 11px;
+}
+.orders-table tr.is-new td {
+  background: var(--accent);
+}
+@media (max-width: 900px) {
+  .metrics.four {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .chart-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

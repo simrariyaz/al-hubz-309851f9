@@ -1,8 +1,10 @@
 # Al Hubz delivery
-- [x] Customer design, searchable menu, cart and validated checkout
-- [x] Order submission and tracking screens with confirmed-response handling and retained cart on errors
-- [x] Secure admin login/logout, protected order management and real-record analytics screens
-- [x] Setup guide and 10 passing tests; browser checks for customer cart/errors, mobile, admin sign-in/logout and page protection
-- [ ] Provision n8n workflows and Google Sheets — blocked: n8n connection was skipped; service URLs/shared secret and spreadsheet access are unavailable
-- [ ] Verify successful live ordering/status updates/analytics end to end — blocked on the production workflows above
-- [ ] Generate final table QR and launch — blocked on publishing and changing the initial admin password
+- [x] Customer menu, cart, validated checkout and genuine order confirmation
+- [x] Orders saved to Google Sheets through the n8n Customer API (create_order, track_order)
+- [x] Order tracking with progress timeline, refresh and automatic updates
+- [x] Secure admin login/logout, order dashboard with 15-second auto refresh, search, status/date filters and status updates through the n8n Admin API
+- [x] Analytics with charts for revenue, orders, dishes and customers from real rows, plus the n8n summary
+- [x] Tested end to end against the live services (order, sheet row, tracking, status change, logout, no data without login)
+- [ ] n8n: save the full item list (with quantities and prices) in the Items JSON column — blocked: can only be changed inside the n8n Customer workflow
+- [ ] n8n: reject a second create_order with an existing Order ID, and remove duplicate/blank test rows — blocked: n8n workflow and spreadsheet are outside this project
+- [ ] Change the initial admin password, then publish and generate table QR codes — blocked: needs the owner's new password and a published address
