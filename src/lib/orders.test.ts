@@ -2,7 +2,13 @@ import { describe, it, expect } from "vitest";
 import { checkoutSchema, priceOrder, updateSchema, itemsJson } from "./orders.schema";
 import { cartTotal } from "./menu";
 import { analytics, trend } from "./analytics";
-import { parseSheetRow, sheetDate, sheetItems, parseTracked } from "./sheet-rows";
+import {
+  parseSheetRow,
+  sheetDate,
+  sheetItems,
+  parseTracked,
+  parseBackendAnalytics,
+} from "./sheet-rows";
 const valid = {
   order_id: "AHZ-1234567890ABCDEF",
   customer_name: "Test Guest",
@@ -146,4 +152,21 @@ describe("Analytics from real rows", () => {
       ["2026-12-13", 360],
       ["2026-12-14", 100],
     ]));
+});
+describe("AI insights from the Admin API", () => {
+  it("shows the Gemini text exactly as returned and invents no figures", () => {
+    const parsed = parseBackendAnalytics({
+      content: { parts: [{ text: "### Sales\n* Total orders: 12", thoughtSignature: "abc" }] },
+      finishReason: "STOP",
+    });
+    expect(parsed.insights).toBe("### Sales\n* Total orders: 12");
+    expect(parsed.total_orders).toBeNull();
+    expect(parsed.total_revenue).toBeNull();
+    expect(parsed.popular_products).toEqual([]);
+  });
+  it("reports no insights when the answer carries none", () => {
+    const parsed = parseBackendAnalytics({ total_orders: 12, total_revenue: 8514 });
+    expect(parsed.insights).toBeNull();
+    expect(parsed.total_orders).toBe(12);
+  });
 });

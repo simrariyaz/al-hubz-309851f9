@@ -105,14 +105,38 @@ export function parseTracked(data: Record<string, unknown>): TrackedOrder {
 }
 const count = (value: unknown) => (typeof value === "number" && value >= 0 ? value : null);
 /** The Admin API's own all-time summary; any field it omits stays null and is not displayed. */
+/** The written insights from the workflow's Gemini step, wherever the workflow puts them. Never invented. */
+function insightText(r: Record<string, unknown>): string | null {
+  const obj = z.record(z.string(), z.unknown());
+  for (const key of ["insights", "ai_insights", "insight", "output", "text"]) {
+    const value = r[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  const candidates = z.array(obj).safeParse(r["candidates"]);
+  const holder = candidates.success ? (candidates.data[0] ?? r) : r;
+  const content = obj.safeParse(holder["content"]);
+  if (!content.success) return null;
+  const parts = z.array(obj).safeParse(content.data["parts"]);
+  if (!parts.success) return null;
+  const written = parts.data
+    .flatMap((p) => (p["thought"] !== true && typeof p["text"] === "string" ? [p["text"]] : []))
+    .join("\n\n")
+    .trim();
+  return written || null;
+}
 export function parseBackendAnalytics(data: unknown) {
-  const r = z.record(z.string(), z.unknown()).parse(data);
-  const counts = z.record(z.string(), z.unknown()).safeParse(r["status_counts"]);
-  const products = z.array(z.record(z.string(), z.unknown())).safeParse(r["popular_products"]);
+  const r = z.record(z.string(), z.unknown()).parse(Array.isArray(data) ? data[0] : data);
+  const nested = z.record(z.string(), z.unknown()).safeParse(r["analytics"]);
+  const figures = nested.success ? nested.data : r;
+  const counts = z.record(z.string(), z.unknown()).safeParse(figures["status_counts"]);
+  const products = z
+    .array(z.record(z.string(), z.unknown()))
+    .safeParse(figures["popular_products"]);
   return {
-    total_orders: count(r["total_orders"]),
-    total_revenue: count(r["total_revenue"]),
-    average_order_value: count(r["average_order_value"]),
+    insights: insightText(r),
+    total_orders: count(figures["total_orders"]),
+    total_revenue: count(figures["total_revenue"]),
+    average_order_value: count(figures["average_order_value"]),
     status_counts: counts.success
       ? Object.entries(counts.data).flatMap(([name, n]) =>
           typeof n === "number" ? [{ status: name, count: n }] : [],

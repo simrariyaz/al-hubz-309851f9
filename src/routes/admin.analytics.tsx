@@ -1,7 +1,8 @@
 import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { RefreshCw, BarChart3 } from "lucide-react";
+import { RefreshCw, BarChart3, Sparkles } from "lucide-react";
+import Markdown from "react-markdown";
 import {
   Area,
   AreaChart,
@@ -20,6 +21,7 @@ import { checkAdmin } from "@/lib/restaurant.functions";
 import { ordersQuery, backendAnalyticsQuery } from "@/lib/orders-query";
 import { analytics, istDay, shiftDay, trend, type Granularity } from "@/lib/analytics";
 import { money } from "@/lib/menu";
+import { whenText } from "@/lib/format";
 export const Route = createFileRoute("/admin/analytics")({
   beforeLoad: async () => {
     if (!(await checkAdmin()).authenticated) throw redirect({ to: "/admin" });
@@ -102,6 +104,12 @@ function Analytics() {
   const topProducts = metrics.products.slice(0, 8);
   const least = metrics.products.length >= 4 ? metrics.products.slice(-3).reverse() : [];
   const backend = summary.data?.success ? summary.data.summary : null;
+  const generatedAt = summary.data?.success ? summary.data.generated_at : "";
+  const hasFigures =
+    backend !== null &&
+    (backend.total_orders !== null ||
+      backend.total_revenue !== null ||
+      backend.average_order_value !== null);
   return (
     <>
       <div className="admin-heading">
@@ -109,14 +117,7 @@ function Analytics() {
           <p className="section-kicker">Al Hubz · Business insights</p>
           <h1 className="page-title">The bigger picture.</h1>
         </div>
-        <Button
-          variant="outline"
-          disabled={isFetching || summary.isFetching}
-          onClick={() => {
-            void refetch();
-            void summary.refetch();
-          }}
-        >
+        <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
           <RefreshCw className={isFetching ? "animate-spin" : ""} />
           Refresh
         </Button>
@@ -438,64 +439,96 @@ function Analytics() {
               </section>
             </>
           )}
-          <section>
-            <h2 className="font-display text-3xl">Summary from the restaurant service</h2>
-            <p className="section-subtitle mb-4">
-              All-time figures exactly as your n8n analytics step reports them. They can differ from
-              the figures above, which are calculated row by row from the order sheet.
-            </p>
-            {summary.isPending ? (
-              <p className="info-notice">Loading the summary…</p>
+          <section className="ai-insights" aria-busy={summary.isFetching}>
+            <div className="ai-insights-head">
+              <div>
+                <p className="section-kicker">Written by Gemini from your order sheet</p>
+                <h2 className="font-display text-3xl">AI Insights</h2>
+              </div>
+              <Button disabled={summary.isFetching} onClick={() => void summary.refetch()}>
+                <Sparkles className={summary.isFetching ? "animate-pulse" : ""} />
+                {summary.isFetching
+                  ? "Generating…"
+                  : backend?.insights
+                    ? "Regenerate insights"
+                    : "Generate AI Insights"}
+              </Button>
+            </div>
+            {summary.isFetching ? (
+              <p className="info-notice" role="status">
+                Reading your orders and writing insights. This usually takes 10–30 seconds.
+              </p>
             ) : !backend ? (
               <div role="alert" className="error-notice">
                 {summary.data && !summary.data.success
                   ? summary.data.error
-                  : "Unable to retrieve the analytics summary."}
+                  : "Unable to retrieve AI insights. Please try again."}
               </div>
             ) : (
               <>
-                <div className="metrics">
-                  {[
-                    ["Total orders", backend.total_orders ?? "Not provided"],
-                    [
-                      "Total revenue",
-                      backend.total_revenue === null
-                        ? "Not provided"
-                        : money(backend.total_revenue),
-                    ],
-                    [
-                      "Average order value",
-                      backend.average_order_value === null
-                        ? "Not provided"
-                        : money(Math.round(backend.average_order_value)),
-                    ],
-                  ].map(([label, value]) => (
-                    <div key={label} className="metric">
-                      <p>{label}</p>
-                      <strong>{value}</strong>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-3 items-center">
-                  {backend.status_counts.length > 0 && (
+                {hasFigures && (
+                  <div className="metrics">
+                    {[
+                      ["Total orders", backend.total_orders ?? "Not provided"],
+                      [
+                        "Total revenue",
+                        backend.total_revenue === null
+                          ? "Not provided"
+                          : money(backend.total_revenue),
+                      ],
+                      [
+                        "Average order value",
+                        backend.average_order_value === null
+                          ? "Not provided"
+                          : money(Math.round(backend.average_order_value)),
+                      ],
+                    ].map(([label, value]) => (
+                      <div key={label} className="metric">
+                        <p>{label}</p>
+                        <strong>{value}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {backend.status_counts.length > 0 && (
+                  <div className="flex flex-wrap gap-3 items-center">
                     <span className="text-xs text-muted-foreground">Orders by status</span>
-                  )}
-                  {backend.status_counts.map((s) => (
-                    <span key={s.status} className="status-badge">
-                      {s.status} · {s.count}
-                    </span>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-3 items-center mt-3">
-                  {backend.popular_products.length > 0 && (
+                    {backend.status_counts.map((s) => (
+                      <span key={s.status} className="status-badge">
+                        {s.status} · {s.count}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {backend.popular_products.length > 0 && (
+                  <div className="flex flex-wrap gap-3 items-center mt-3">
                     <span className="text-xs text-muted-foreground">Popular dishes</span>
-                  )}
-                  {backend.popular_products.map((p) => (
-                    <span key={p.name} className="status-badge">
-                      {p.name} · {p.quantity}
-                    </span>
-                  ))}
-                </div>
+                    {backend.popular_products.map((p) => (
+                      <span key={p.name} className="status-badge">
+                        {p.name} · {p.quantity}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {backend.insights ? (
+                  <article className="ai-insights-body">
+                    <Markdown>{backend.insights}</Markdown>
+                  </article>
+                ) : (
+                  <div className="empty-state">
+                    <Sparkles />
+                    <h3>No insights were returned</h3>
+                    <p>
+                      The restaurant service answered without any written insights. Try generating
+                      them again.
+                    </p>
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground mt-3">
+                  {generatedAt && `Generated ${whenText(generatedAt)}. `}AI-written from the
+                  restaurant service’s own summary; its numbers can differ from the figures above,
+                  which are calculated row by row from the order sheet.
+                </p>
               </>
             )}
           </section>

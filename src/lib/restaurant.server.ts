@@ -47,7 +47,12 @@ const unavailable = (api: Api) =>
  * Single entry point for both n8n workflows. The admin key is attached here, server-side only,
  * and only for the Admin API, so customer actions can never carry privileged credentials.
  */
-async function callN8n(api: Api, action: string, payload: Record<string, unknown> = {}) {
+async function callN8n(
+  api: Api,
+  action: string,
+  payload: Record<string, unknown> = {},
+  timeoutMs = 20000,
+) {
   const target =
     api === "customer" ? process.env["N8N_ORDER_WEBHOOK_URL"] : process.env["N8N_ADMIN_API_URL"];
   const adminKey = process.env["N8N_ADMIN_API_KEY"];
@@ -67,7 +72,7 @@ async function callN8n(api: Api, action: string, payload: Record<string, unknown
       method: "POST",
       headers,
       body: JSON.stringify({ action, ...payload }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     console.error(`n8n ${api}/${action} network error`, error);
@@ -113,7 +118,8 @@ export async function n8nAction(api: Api, action: string, payload: Record<string
 }
 /** For admin reads, whose answers are raw data (a row array or a summary object). */
 export async function n8nAdminRead(action: "get_orders" | "get_analytics") {
-  const data = await callN8n("admin", action);
+  // get_analytics waits for the workflow's Gemini step, which takes far longer than a sheet read.
+  const data = await callN8n("admin", action, {}, action === "get_analytics" ? 90000 : 20000);
   const failure = record.safeParse(data);
   if (failure.success && failure.data["success"] === false)
     throw new Error(

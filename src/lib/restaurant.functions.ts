@@ -145,6 +145,7 @@ export const getAdminAnalytics = createServerFn({ method: "GET" }).handler(async
     return {
       success: true as const,
       summary: parseBackendAnalytics(await n8nAdminRead("get_analytics")),
+      generated_at: new Date().toISOString(),
     };
   } catch (error) {
     return {
